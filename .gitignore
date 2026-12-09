@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+.env
+*.egg-info/
+
+# Database
+*.db
+*.sqlite3
+
+# Storage (uploaded files, exports, thumbnails)
+backend/storage/
+
+# Node.js / Next.js
+node_modules/
+.next/
+out/
+frontend/.next/
+frontend/out/
+frontend/node_modules/
+
+# Test PDFs
+frontend/*.pdf
+frontend/exported_*.pdf
+frontend/final_test.pdf
+frontend/test_document.pdf
+
+# Build artifacts
+frontend/tsconfig.tsbuildinfo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
