@@ -1,2 +1,2 @@
 [phases.setup]
-nixPkgs = ["python313", "gcc", "libmupdf", "mupdf-tools"]
+nixPkgs = ["python313"]
