@@ -6,7 +6,7 @@ buildCommand = "npm run build"
 nixPkgs = ["nodejs_20"]
 
 [deploy]
-startCommand = "npm start"
+startCommand = "npx next start -H 0.0.0.0 -p ${PORT:-3000}"
 healthcheckPath = "/"
 healthcheckTimeout = 30
 restartPolicyType = "on_failure"
