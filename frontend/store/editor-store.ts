@@ -70,6 +70,15 @@ interface EditorState {
   editingPlacedText: PlacedText | null;
   placedTexts: PlacedText[];
 
+  // Pending template positioning (before saving to DB)
+  pendingTemplate: {
+    filename: string;
+    dataUrl: string;
+    bbox: [number, number, number, number];
+    pageNum: number;
+  } | null;
+  lastTemplateEditId: number | null;
+
   // Local visual edit tracking (for instant preview)
   locallyEditedIds: number[];
   locallyDeletedIds: number[];
@@ -104,6 +113,9 @@ interface EditorState {
   addPlacedText: (t: PlacedText) => void;
   updatePlacedText: (t: PlacedText) => void;
   removePlacedText: (id: string) => void;
+  setPendingTemplate: (t: { filename: string; dataUrl: string; bbox: [number, number, number, number]; pageNum: number } | null) => void;
+  updatePendingTemplateBbox: (bbox: [number, number, number, number]) => void;
+  setLastTemplateEditId: (id: number | null) => void;
   reset: () => void;
 }
 
@@ -169,6 +181,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   pendingDrawText: null,
   editingPlacedText: null,
   placedTexts: [],
+  pendingTemplate: null,
+  lastTemplateEditId: null,
   locallyEditedIds: [],
   locallyDeletedIds: [],
   previewVersion: 0,
@@ -273,6 +287,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   removePlacedText: (id) =>
     set((s) => ({ placedTexts: s.placedTexts.filter((t) => t.id !== id) })),
 
+  setPendingTemplate: (t) => set({ pendingTemplate: t }),
+
+  updatePendingTemplateBbox: (bbox) =>
+    set((s) => s.pendingTemplate ? { pendingTemplate: { ...s.pendingTemplate, bbox } } : {}),
+
+  setLastTemplateEditId: (id) => set({ lastTemplateEditId: id }),
+
   reset: () =>
     set({
       document: null,
@@ -293,5 +314,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       pendingDrawText: null,
       editingPlacedText: null,
       placedTexts: [],
+      pendingTemplate: null,
+      lastTemplateEditId: null,
     }),
 }));

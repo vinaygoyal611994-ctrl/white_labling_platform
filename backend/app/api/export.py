@@ -64,6 +64,7 @@ def export_document(
                     page_num,
                     image_base64=data.get("image_base64"),
                     image_path=asset_path,
+                    bbox=data.get("bbox"),
                 )
             elif op == "add_text" and page_num:
                 engine.add_text(

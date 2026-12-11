@@ -40,6 +40,8 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
     setEditingPlacedText,
     addEditOperation,
     bumpPreview,
+    pendingTemplate,
+    updatePendingTemplateBbox,
   } = useEditorStore();
 
   const [loading, setLoading] = useState(true);
@@ -50,6 +52,16 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
   // Draw-text-box state (screen coords relative to img)
   const [drawStart, setDrawStart] = useState<{ x: number; y: number } | null>(null);
   const [drawRect, setDrawRect] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+
+  // Template overlay drag/resize state (screen pixels)
+  const [localTemplateBbox, setLocalTemplateBbox] = useState<[number, number, number, number] | null>(null);
+  const [templateDrag, setTemplateDrag] = useState<{
+    mode: "drag" | "resize";
+    handle?: string;
+    startMouseX: number;
+    startMouseY: number;
+    startBbox: [number, number, number, number];
+  } | null>(null);
 
   const pageData = pages.find((p) => p.page_number === currentPage);
 
@@ -135,6 +147,38 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
     return () => ro.disconnect();
   }, [computeOverlays]);
 
+  // Sync local template bbox (screen px) from store (PDF pts) when template changes or image resizes
+  useEffect(() => {
+    if (templateDrag) return; // don't interrupt active drag
+    if (!pendingTemplate || pendingTemplate.pageNum !== currentPage || !pageData || !imgRef.current) {
+      setLocalTemplateBbox(null);
+      return;
+    }
+    const { clientWidth: w, clientHeight: h } = imgRef.current;
+    if (!w || !h) return;
+    const sx = w / pageData.width;
+    const sy = h / pageData.height;
+    const [x0, y0, x1, y1] = pendingTemplate.bbox;
+    setLocalTemplateBbox([x0 * sx, y0 * sy, x1 * sx, y1 * sy]);
+  }, [pendingTemplate, currentPage, pageData, imageSize, templateDrag]);
+
+  const getHandleStyle = (handle: string): React.CSSProperties => {
+    const size = 10;
+    const off = -5;
+    const mid = "calc(50% - 5px)";
+    const styles: Record<string, React.CSSProperties> = {
+      nw: { left: off, top: off, cursor: "nw-resize" },
+      n:  { left: mid, top: off, cursor: "n-resize" },
+      ne: { right: off, top: off, cursor: "ne-resize" },
+      e:  { right: off, top: mid, cursor: "e-resize" },
+      se: { right: off, bottom: off, cursor: "se-resize" },
+      s:  { left: mid, bottom: off, cursor: "s-resize" },
+      sw: { left: off, bottom: off, cursor: "sw-resize" },
+      w:  { left: off, top: mid, cursor: "w-resize" },
+    };
+    return { position: "absolute", width: size, height: size, ...styles[handle] };
+  };
+
   const handleElementClick = (el: DocumentElement, e: React.MouseEvent) => {
     e.stopPropagation();
     if (activeTool === "select" || activeTool === "text") {
@@ -175,6 +219,33 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
   };
 
   const handleDrawMouseMove = (e: React.MouseEvent) => {
+    // Template drag/resize takes priority
+    if (templateDrag && localTemplateBbox) {
+      const dx = e.clientX - templateDrag.startMouseX;
+      const dy = e.clientY - templateDrag.startMouseY;
+      const [sx0, sy0, sx1, sy1] = templateDrag.startBbox;
+      const imgW = imgRef.current?.clientWidth || 595;
+      const imgH = imgRef.current?.clientHeight || 842;
+      if (templateDrag.mode === "drag") {
+        const w = sx1 - sx0;
+        const h = sy1 - sy0;
+        const nx0 = Math.max(0, Math.min(imgW - w, sx0 + dx));
+        const ny0 = Math.max(0, Math.min(imgH - h, sy0 + dy));
+        setLocalTemplateBbox([nx0, ny0, nx0 + w, ny0 + h]);
+      } else {
+        let [nx0, ny0, nx1, ny1] = [sx0, sy0, sx1, sy1];
+        const hd = templateDrag.handle || "";
+        if (hd.includes("w")) nx0 = Math.min(sx1 - 20, sx0 + dx);
+        if (hd.includes("e")) nx1 = Math.max(sx0 + 20, sx1 + dx);
+        if (hd.includes("n")) ny0 = Math.min(sy1 - 20, sy0 + dy);
+        if (hd.includes("s")) ny1 = Math.max(sy0 + 20, sy1 + dy);
+        setLocalTemplateBbox([
+          Math.max(0, nx0), Math.max(0, ny0),
+          Math.min(imgW, nx1), Math.min(imgH, ny1),
+        ]);
+      }
+      return;
+    }
     if (!drawStart) return;
     const { x, y } = getImgRelativeCoords(e);
     setDrawRect({
@@ -185,7 +256,19 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
     });
   };
 
+  const finalizeTemplateDrag = () => {
+    if (localTemplateBbox && pageData && imgRef.current) {
+      const { clientWidth: w, clientHeight: h } = imgRef.current;
+      const sx = pageData.width / w;
+      const sy = pageData.height / h;
+      const [lx0, ly0, lx1, ly1] = localTemplateBbox;
+      updatePendingTemplateBbox([lx0 * sx, ly0 * sy, lx1 * sx, ly1 * sy]);
+    }
+    setTemplateDrag(null);
+  };
+
   const handleDrawMouseUp = async () => {
+    if (templateDrag) { finalizeTemplateDrag(); return; }
     if (!drawStart || !drawRect || !imgRef.current || !pageData) {
       setDrawStart(null);
       setDrawRect(null);
@@ -236,7 +319,7 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
         onMouseDown={handleDrawMouseDown}
         onMouseMove={handleDrawMouseMove}
         onMouseUp={handleDrawMouseUp}
-        onMouseLeave={handleDrawMouseUp}
+        onMouseLeave={() => { if (templateDrag) finalizeTemplateDrag(); else handleDrawMouseUp(); }}
       >
         {loading && (
           <div
@@ -506,6 +589,54 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
               height: drawRect.y1 - drawRect.y0,
             }}
           />
+        )}
+
+        {/* ── TEMPLATE POSITIONING OVERLAY ── */}
+        {!loading && pendingTemplate && pendingTemplate.pageNum === currentPage && localTemplateBbox && (
+          <div
+            className="absolute z-50 select-none"
+            style={{
+              left: localTemplateBbox[0],
+              top: localTemplateBbox[1],
+              width: localTemplateBbox[2] - localTemplateBbox[0],
+              height: localTemplateBbox[3] - localTemplateBbox[1],
+              border: "2px solid #8b5cf6",
+              cursor: templateDrag?.mode === "drag" ? "grabbing" : "grab",
+              boxSizing: "border-box",
+            }}
+            onMouseDown={(e) => {
+              e.stopPropagation();
+              setTemplateDrag({ mode: "drag", startMouseX: e.clientX, startMouseY: e.clientY, startBbox: localTemplateBbox! });
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={pendingTemplate.dataUrl}
+              alt="Template preview"
+              draggable={false}
+              style={{ width: "100%", height: "100%", objectFit: "fill", pointerEvents: "none", opacity: 0.75, display: "block" }}
+            />
+            {/* Resize handles */}
+            {(["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const).map((handle) => (
+              <div
+                key={handle}
+                style={{
+                  ...getHandleStyle(handle),
+                  background: "#8b5cf6",
+                  border: "1.5px solid white",
+                  borderRadius: 2,
+                  zIndex: 51,
+                }}
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  setTemplateDrag({ mode: "resize", handle, startMouseX: e.clientX, startMouseY: e.clientY, startBbox: localTemplateBbox! });
+                }}
+              />
+            ))}
+            <div className="absolute -top-6 left-0 bg-purple-600 text-white text-[10px] px-2 py-0.5 rounded-t whitespace-nowrap pointer-events-none select-none">
+              Drag to move · corners to resize
+            </div>
+          </div>
         )}
 
         {/* ── PLACED TEXT OVERLAYS (instant preview before backend re-render) ── */}

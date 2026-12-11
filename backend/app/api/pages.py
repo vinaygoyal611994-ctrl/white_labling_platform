@@ -135,6 +135,7 @@ def preview_page(
                         page_num,
                         image_base64=data.get("image_base64"),
                         image_path=asset_path,
+                        bbox=data.get("bbox"),
                     )
             except Exception:
                 pass  # skip broken edit, continue rendering rest

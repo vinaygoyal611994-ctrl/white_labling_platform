@@ -298,12 +298,13 @@ class ExportEngine:
         except Exception as e:
             raise ValueError(f"Failed to replace image: {e}")
 
-    def replace_page_bg(self, page_num: int, image_base64: str = None, image_path: str = None):
-        """Replace entire page content with a new template image."""
+    def replace_page_bg(self, page_num: int, image_base64: str = None, image_path: str = None, bbox: list = None):
+        """Replace page background or place image at specific bbox."""
         page = self.doc[page_num - 1]
-        rect = page.rect
-        # Redact entire page — removes text + raster images, preserves vectors (covered by new image)
-        page.add_redact_annot(rect, fill=(1, 1, 1))
+        page_rect = page.rect
+        target_rect = fitz.Rect(bbox[0], bbox[1], bbox[2], bbox[3]) if bbox and len(bbox) == 4 else page_rect
+        # Clear the target area before inserting (redact removes text, images, graphics)
+        page.add_redact_annot(target_rect, fill=(1, 1, 1))
         page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_REMOVE, graphics=fitz.PDF_REDACT_LINE_ART_NONE)
         # Load image from file path (preferred) or base64
         if image_path and Path(image_path).exists():
@@ -316,7 +317,7 @@ class ExportEngine:
         buf = io.BytesIO()
         img.save(buf, format="PNG")
         buf.seek(0)
-        page.insert_image(rect, stream=buf.read())
+        page.insert_image(target_rect, stream=buf.read())
 
     def add_image(self, page_num: int, bbox: list, image_base64: str):
         """Add a new image to a page at given bbox."""

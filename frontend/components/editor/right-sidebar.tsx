@@ -5,16 +5,12 @@ import {
   Type,
   Image as ImageIcon,
   Link2,
-  Info,
-  Bold,
-  Italic,
-  AlignLeft,
-  AlignCenter,
-  AlignRight,
   Trash2,
   Check,
   X,
   UploadCloud,
+  RotateCcw,
+  Move,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,13 +29,19 @@ export function RightSidebar({ documentId }: RightSidebarProps) {
     selectedElement,
     activeTool,
     addEditOperation,
+    removeEditOperation,
     selectElement,
     document: doc,
     currentPage,
+    pages,
     elements,
     setCurrentPage,
     totalPages,
     bumpPreview,
+    pendingTemplate,
+    lastTemplateEditId,
+    setPendingTemplate,
+    setLastTemplateEditId,
   } = useEditorStore();
 
   const [editText, setEditText] = useState("");
@@ -110,6 +112,66 @@ export function RightSidebar({ documentId }: RightSidebarProps) {
     }
   };
 
+  const handleTemplateUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+    const uploadToast = toast.loading("Uploading template...");
+    try {
+      const { filename } = await api.edits.uploadAsset(documentId, file);
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result as string;
+        const page = pages.find((p) => p.page_number === currentPage);
+        const pdfW = page?.width || 595;
+        const pdfH = page?.height || 842;
+        setPendingTemplate({ filename, dataUrl, bbox: [0, 0, pdfW, pdfH], pageNum: currentPage });
+        toast.success("Drag & resize on the PDF, then click Apply", { id: uploadToast });
+      };
+      reader.readAsDataURL(file);
+    } catch {
+      toast.error("Failed to upload template", { id: uploadToast });
+    }
+  };
+
+  const handleApplyTemplate = async () => {
+    if (!pendingTemplate) return;
+    setSaving(true);
+    try {
+      const op = await api.edits.save(
+        documentId,
+        "replace_page_bg",
+        { image_file: pendingTemplate.filename, bbox: pendingTemplate.bbox },
+        currentPage
+      );
+      addEditOperation(op);
+      setLastTemplateEditId(op.id);
+      setPendingTemplate(null);
+      bumpPreview();
+      toast.success("Template applied!");
+    } catch {
+      toast.error("Failed to apply template");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUndoTemplate = async () => {
+    if (!lastTemplateEditId) return;
+    setSaving(true);
+    try {
+      await api.edits.delete(documentId, lastTemplateEditId);
+      removeEditOperation(lastTemplateEditId);
+      setLastTemplateEditId(null);
+      bumpPreview();
+      toast.success("Template reverted");
+    } catch {
+      toast.error("Failed to undo template");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const textElements = elements.filter((e) => e.element_type === "text");
   const imageElements = elements.filter((e) => e.element_type === "image");
   const hasElements = elements.length > 0;
@@ -174,44 +236,51 @@ export function RightSidebar({ documentId }: RightSidebarProps) {
           )}
 
           {/* Replace Template */}
-          <div>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-              Replace Template
-            </p>
-            <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-purple-300 rounded-lg cursor-pointer hover:border-purple-500 hover:bg-purple-50/50 transition-all group">
-              <UploadCloud className="h-6 w-6 text-purple-400 group-hover:text-purple-600 mb-1" />
-              <span className="text-xs font-medium text-purple-600">Upload new template</span>
-              <span className="text-[10px] text-purple-400 mt-0.5">PNG / JPG — replaces this page</span>
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  e.target.value = "";
-                  const uploadToast = toast.loading("Uploading template...");
-                  try {
-                    const { filename } = await api.edits.uploadAsset(documentId, file);
-                    const op = await api.edits.save(
-                      documentId,
-                      "replace_page_bg",
-                      { image_file: filename },
-                      currentPage
-                    );
-                    addEditOperation(op);
-                    bumpPreview();
-                    toast.success("Template replaced!", { id: uploadToast });
-                  } catch {
-                    toast.error("Failed to replace template", { id: uploadToast });
-                  }
-                }}
-              />
-            </label>
-            <p className="text-[10px] text-gray-400 mt-1.5 text-center">
-              Clears entire page and places your image as the new background
-            </p>
-          </div>
+          {pendingTemplate && pendingTemplate.pageNum === currentPage ? (
+            <div>
+              <p className="text-xs font-semibold text-purple-600 uppercase tracking-wide mb-2 flex items-center gap-1">
+                <Move className="h-3 w-3" /> Position Template
+              </p>
+              <div className="bg-purple-50 border border-purple-200 rounded-lg p-2 mb-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={pendingTemplate.dataUrl} alt="Preview" className="w-full h-14 object-contain rounded mb-1" />
+                <p className="text-[10px] text-purple-700 font-medium text-center">Drag on PDF to move</p>
+                <p className="text-[10px] text-purple-500 text-center">Corner handles to resize</p>
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" className="flex-1 bg-purple-600 hover:bg-purple-700 gap-1" onClick={handleApplyTemplate} disabled={saving}>
+                  <Check className="h-3.5 w-3.5" /> Apply
+                </Button>
+                <Button size="sm" variant="outline" className="flex-1 gap-1" onClick={() => setPendingTemplate(null)}>
+                  <X className="h-3.5 w-3.5" /> Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
+                Replace Template
+              </p>
+              <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-purple-300 rounded-lg cursor-pointer hover:border-purple-500 hover:bg-purple-50/50 transition-all group">
+                <UploadCloud className="h-6 w-6 text-purple-400 group-hover:text-purple-600 mb-1" />
+                <span className="text-xs font-medium text-purple-600">Upload new template</span>
+                <span className="text-[10px] text-purple-400 mt-0.5">PNG / JPG — drag to position</span>
+                <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handleTemplateUpload} />
+              </label>
+              {lastTemplateEditId && (
+                <button
+                  onClick={handleUndoTemplate}
+                  disabled={saving}
+                  className="mt-2 w-full text-xs py-1.5 rounded border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-40 flex items-center justify-center gap-1"
+                >
+                  <RotateCcw className="h-3 w-3" /> Undo Last Template
+                </button>
+              )}
+              <p className="text-[10px] text-gray-400 mt-1.5 text-center">
+                Upload → drag & resize → Apply
+              </p>
+            </div>
+          )}
 
           {/* Quick navigation */}
           <div>
