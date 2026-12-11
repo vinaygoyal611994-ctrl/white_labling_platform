@@ -30,6 +30,7 @@ export function RightSidebar({ documentId }: RightSidebarProps) {
     activeTool,
     addEditOperation,
     removeEditOperation,
+    editOperations,
     selectElement,
     document: doc,
     currentPage,
@@ -385,6 +386,38 @@ export function RightSidebar({ documentId }: RightSidebarProps) {
               <X className="h-3.5 w-3.5" />
               Cancel
             </Button>
+            {/* Revert to original — only shown if this element has a saved edit */}
+            {(() => {
+              const lastEdit = [...editOperations]
+                .reverse()
+                .find((op) => op.operation === "text_edit" && op.element_id === selectedElement.id);
+              if (!lastEdit) return null;
+              return (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={saving}
+                  className="gap-1 border-orange-300 text-orange-600 hover:bg-orange-50"
+                  onClick={async () => {
+                    setSaving(true);
+                    try {
+                      await api.edits.delete(documentId, lastEdit.id);
+                      removeEditOperation(lastEdit.id);
+                      bumpPreview();
+                      selectElement(null);
+                      toast.success("Text reverted to original");
+                    } catch {
+                      toast.error("Failed to revert");
+                    } finally {
+                      setSaving(false);
+                    }
+                  }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Revert to Original
+                </Button>
+              );
+            })()}
             <Button
               size="sm"
               variant="destructive"
