@@ -58,11 +58,14 @@ class ExportEngine:
 
     def apply_text_edit(self, page_num: int, bbox: list, new_text: str,
                          font_size: float = 12, color: str = "#000000",
-                         font_name: str = "helv"):
+                         bold: bool = False, italic: bool = False,
+                         align: str = "left"):
         """Replace text: redact without fill (preserves background), then reinsert."""
         page = self.doc[page_num - 1]
         rect = fitz.Rect(bbox)
         rgb = _hex_to_rgb_float(color)
+        font_name = _pick_font(bold, italic)
+        align_int = {"left": 0, "center": 1, "right": 2}.get(align, 0)
 
         # Extend rect to right edge of page so any orphaned chars from the
         # same text run (e.g. "ort" from "Report") are also cleared.
@@ -73,14 +76,24 @@ class ExportEngine:
         page.add_redact_annot(full_line_rect, fill=None)
         page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=0)
 
-        # Reinsert text at original baseline
-        page.insert_text(
-            (rect.x0, rect.y1 - 2),
-            new_text,
+        # Use insert_textbox to support alignment; fallback to insert_text if box is too small
+        rc = page.insert_textbox(
+            rect,
+            new_text + "\n",
             fontsize=font_size,
             fontname=font_name,
             color=rgb,
+            align=align_int,
         )
+        if rc < 0:
+            # Text didn't fit in box — use simple insert at baseline
+            page.insert_text(
+                (rect.x0, rect.y1 - 2),
+                new_text,
+                fontsize=font_size,
+                fontname=font_name,
+                color=rgb,
+            )
 
     def apply_header(self, header_config: dict, pages: list[int] | None = None):
         """Add a custom header to specified pages (all if None)."""

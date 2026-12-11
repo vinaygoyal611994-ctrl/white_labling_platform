@@ -111,6 +111,9 @@ def preview_page(
                         new_text=data.get("new_text", ""),
                         font_size=data.get("font_size", 12),
                         color=data.get("color", "#000000"),
+                        bold=bool(data.get("bold", False)),
+                        italic=bool(data.get("italic", False)),
+                        align=data.get("align", "left"),
                     )
                 elif op == "delete_element":
                     engine.delete_element(

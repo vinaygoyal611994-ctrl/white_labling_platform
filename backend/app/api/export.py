@@ -48,6 +48,9 @@ def export_document(
                     new_text=data.get("new_text", ""),
                     font_size=data.get("font_size", 12),
                     color=data.get("color", "#000000"),
+                    bold=bool(data.get("bold", False)),
+                    italic=bool(data.get("italic", False)),
+                    align=data.get("align", "left"),
                 )
             elif op == "delete_element" and page_num:
                 engine.delete_element(page_num=page_num, bbox=data.get("bbox", [0, 0, 1, 1]))

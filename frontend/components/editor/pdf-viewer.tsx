@@ -190,6 +190,9 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
           newText: el.content || "",
           fontSize: el.properties.size || 12,
           color: el.properties.color || "#000000",
+          bold: el.properties.bold || false,
+          italic: el.properties.italic || false,
+          align: "left",
         });
       }
     }
