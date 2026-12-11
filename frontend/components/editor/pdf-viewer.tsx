@@ -53,6 +53,10 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
   const [drawStart, setDrawStart] = useState<{ x: number; y: number } | null>(null);
   const [drawRect, setDrawRect] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
 
+  // Paint-style erase stroke
+  const BRUSH_RADIUS = 15;
+  const [eraseStroke, setEraseStroke] = useState<{ x: number; y: number }[] | null>(null);
+
   // Template overlay drag/resize state (screen pixels)
   const [localTemplateBbox, setLocalTemplateBbox] = useState<[number, number, number, number] | null>(null);
   const [templateDrag, setTemplateDrag] = useState<{
@@ -216,8 +220,12 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
     if ((activeTool !== "text" && activeTool !== "erase") || !imgRef.current) return;
     if ((e.target as HTMLElement) !== imgRef.current) return;
     const { x, y } = getImgRelativeCoords(e);
-    setDrawStart({ x, y });
-    setDrawRect({ x0: x, y0: y, x1: x, y1: y });
+    if (activeTool === "erase") {
+      setEraseStroke([{ x, y }]);
+    } else {
+      setDrawStart({ x, y });
+      setDrawRect({ x0: x, y0: y, x1: x, y1: y });
+    }
     e.preventDefault();
   };
 
@@ -249,6 +257,12 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
       }
       return;
     }
+    // Paint erase stroke
+    if (activeTool === "erase" && eraseStroke) {
+      const { x, y } = getImgRelativeCoords(e);
+      setEraseStroke((prev) => (prev ? [...prev, { x, y }] : [{ x, y }]));
+      return;
+    }
     if (!drawStart) return;
     const { x, y } = getImgRelativeCoords(e);
     setDrawRect({
@@ -272,6 +286,32 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
 
   const handleDrawMouseUp = async () => {
     if (templateDrag) { finalizeTemplateDrag(); return; }
+
+    // Handle paint erase stroke
+    if (activeTool === "erase" && eraseStroke && eraseStroke.length > 0 && imgRef.current && pageData) {
+      const img = imgRef.current;
+      const scaleX = pageData.width / img.clientWidth;
+      const scaleY = pageData.height / img.clientHeight;
+      const xs = eraseStroke.map((p) => p.x);
+      const ys = eraseStroke.map((p) => p.y);
+      const sx0 = Math.max(0, Math.min(...xs) - BRUSH_RADIUS);
+      const sy0 = Math.max(0, Math.min(...ys) - BRUSH_RADIUS);
+      const sx1 = Math.min(img.clientWidth, Math.max(...xs) + BRUSH_RADIUS);
+      const sy1 = Math.min(img.clientHeight, Math.max(...ys) + BRUSH_RADIUS);
+      if (sx1 - sx0 > 2 && sy1 - sy0 > 2) {
+        const pdfBbox: [number, number, number, number] = [
+          sx0 * scaleX, sy0 * scaleY, sx1 * scaleX, sy1 * scaleY,
+        ];
+        try {
+          const op = await api.edits.save(documentId, "delete_element", { bbox: pdfBbox }, currentPage);
+          addEditOperation(op);
+          bumpPreview();
+        } catch { /* silent */ }
+      }
+      setEraseStroke(null);
+      return;
+    }
+
     if (!drawStart || !drawRect || !imgRef.current || !pageData) {
       setDrawStart(null);
       setDrawRect(null);
@@ -322,7 +362,11 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
         onMouseDown={handleDrawMouseDown}
         onMouseMove={handleDrawMouseMove}
         onMouseUp={handleDrawMouseUp}
-        onMouseLeave={() => { if (templateDrag) finalizeTemplateDrag(); else handleDrawMouseUp(); }}
+        onMouseLeave={() => {
+          if (templateDrag) { finalizeTemplateDrag(); return; }
+          if (eraseStroke) { handleDrawMouseUp(); return; }
+          handleDrawMouseUp();
+        }}
       >
         {loading && (
           <div
@@ -577,14 +621,10 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
           </div>
         )}
 
-        {/* ── DRAW RECT (while dragging) ── */}
-        {drawRect && (
+        {/* ── DRAW RECT (text tool box) ── */}
+        {drawRect && activeTool === "text" && (
           <div
-            className={`absolute pointer-events-none z-40 border-2 border-dashed ${
-              activeTool === "erase"
-                ? "border-red-500 bg-red-500/20"
-                : "border-orange-500 bg-orange-500/10"
-            }`}
+            className="absolute pointer-events-none z-40 border-2 border-dashed border-orange-500 bg-orange-500/10"
             style={{
               left: drawRect.x0,
               top: drawRect.y0,
@@ -592,6 +632,30 @@ export function PdfViewer({ documentId }: PdfViewerProps) {
               height: drawRect.y1 - drawRect.y0,
             }}
           />
+        )}
+
+        {/* ── PAINT ERASE STROKE ── */}
+        {eraseStroke && eraseStroke.length > 0 && (
+          <svg
+            className="absolute inset-0 pointer-events-none z-40"
+            style={{ width: "100%", height: "100%", overflow: "visible" }}
+          >
+            {eraseStroke.length === 1 ? (
+              <circle
+                cx={eraseStroke[0].x} cy={eraseStroke[0].y} r={BRUSH_RADIUS}
+                fill="rgba(239,68,68,0.35)" stroke="rgba(239,68,68,0.7)" strokeWidth={1.5}
+              />
+            ) : (
+              <polyline
+                points={eraseStroke.map((p) => `${p.x},${p.y}`).join(" ")}
+                stroke="rgba(239,68,68,0.45)"
+                strokeWidth={BRUSH_RADIUS * 2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+            )}
+          </svg>
         )}
 
         {/* ── TEMPLATE POSITIONING OVERLAY ── */}

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useCallback, useEffect } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -10,7 +10,6 @@ import {
   Save,
   Download,
   Undo2,
-  RotateCcw,
   Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -38,6 +37,7 @@ export function Toolbar({ documentId }: ToolbarProps) {
     setIsSaving,
     setIsExporting,
     removeEditOperation,
+    bumpPreview,
     markClean,
   } = useEditorStore();
 
@@ -77,34 +77,48 @@ export function Toolbar({ documentId }: ToolbarProps) {
 
       const result = await api.export.generate(documentId, brandingConfig ?? undefined);
       const downloadUrl = result.download_url;
-      const fullUrl = downloadUrl.startsWith("http") ? downloadUrl : downloadUrl;
 
-      // Trigger download
-      const response = await fetch(fullUrl);
+      const response = await fetch(downloadUrl);
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       downloadBlob(url, result.filename);
       URL.revokeObjectURL(url);
 
       toast.success("PDF exported & downloaded!", { id: toastId });
-    } catch (err) {
+    } catch {
       toast.error("Export failed", { id: toastId });
     } finally {
       setIsExporting(false);
     }
   };
 
-  const handleUndo = async () => {
+  const handleUndo = useCallback(async () => {
     const last = editOperations[editOperations.length - 1];
-    if (!last) return;
+    if (!last) {
+      toast("Nothing to undo", { icon: "ℹ️" });
+      return;
+    }
     try {
       await api.edits.delete(documentId, last.id);
       removeEditOperation(last.id);
-      toast.success("Undone");
+      bumpPreview();
+      toast.success(`Undone: ${last.operation.replace(/_/g, " ")}`);
     } catch {
       toast.error("Undo failed");
     }
-  };
+  }, [documentId, editOperations, removeEditOperation, bumpPreview]);
+
+  // Ctrl+Z / Cmd+Z keyboard shortcut
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [handleUndo]);
 
   return (
     <div className="flex items-center justify-between px-4 py-2 bg-white border-b border-gray-200 shadow-sm">
@@ -140,12 +154,22 @@ export function Toolbar({ documentId }: ToolbarProps) {
 
       {/* Right: Actions */}
       <div className="flex items-center gap-2">
-        {editOperations.length > 0 && (
-          <Button size="sm" variant="ghost" onClick={handleUndo} className="gap-1 text-gray-600">
-            <Undo2 className="h-3.5 w-3.5" />
-            Undo
-          </Button>
-        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={handleUndo}
+          disabled={editOperations.length === 0}
+          className="gap-1 text-gray-600 disabled:opacity-30"
+          title="Undo last action (Ctrl+Z)"
+        >
+          <Undo2 className="h-3.5 w-3.5" />
+          Undo
+          {editOperations.length > 0 && (
+            <span className="ml-0.5 bg-gray-100 text-gray-500 text-[10px] px-1 rounded">
+              {editOperations.length}
+            </span>
+          )}
+        </Button>
         <Button
           size="sm"
           variant="outline"
